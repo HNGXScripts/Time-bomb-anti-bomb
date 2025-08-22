@@ -1,0 +1,208 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+
+-- Variables
+local active = false
+local originalPosition = nil
+local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local Humanoid = Character:WaitForChild("Humanoid")
+local HumanoidRootPart = Character:WaitForChild("HumanoidRootPart")
+
+-- Initialize on respawn
+local function initCharacter(char)
+    Character = char
+    Humanoid = Character:WaitForChild("Humanoid")
+    HumanoidRootPart = Character:WaitForChild("HumanoidRootPart")
+    originalPosition = nil
+end
+LocalPlayer.CharacterAdded:Connect(initCharacter)
+
+-- GUI
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "BombProtectGUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = PlayerGui
+
+-- Helper functions
+local function applyGradient(frame,color1,color2)
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new{ColorSequenceKeypoint.new(0,color1),ColorSequenceKeypoint.new(1,color2)}
+    gradient.Rotation = 45
+    gradient.Parent = frame
+end
+local function addStroke(frame)
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.new(1,1,1)
+    stroke.Thickness = 1
+    stroke.Transparency = 0.5
+    stroke.Parent = frame
+end
+local function addCorner(frame,radius)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0,radius or 12)
+    corner.Parent = frame
+end
+
+-- Main Frame
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.new(0,220,0,80)
+Frame.Position = UDim2.new(0.5,-110,0.8,0)
+Frame.BackgroundColor3 = Color3.fromRGB(30,30,30)
+Frame.BackgroundTransparency = 0.1
+Frame.BorderSizePixel = 0
+Frame.ClipsDescendants = true
+Frame.Active = true
+Frame.Draggable = true
+Frame.Parent = ScreenGui
+addCorner(Frame)
+
+-- Bomb Protect Button
+local ProtectButton = Instance.new("TextButton")
+ProtectButton.Size = UDim2.new(0,120,0,40)
+ProtectButton.Position = UDim2.new(0,10,0,15)
+ProtectButton.BackgroundColor3 = Color3.fromRGB(60,60,60)
+ProtectButton.BorderSizePixel = 0
+ProtectButton.TextColor3 = Color3.new(1,1,1)
+ProtectButton.Text = "Bomb Protect: OFF"
+ProtectButton.Font = Enum.Font.GothamBold
+ProtectButton.TextScaled = true
+ProtectButton.Parent = Frame
+ProtectButton.AutoButtonColor = true
+applyGradient(ProtectButton, Color3.fromRGB(200,50,50), Color3.fromRGB(255,120,120))
+addStroke(ProtectButton)
+addCorner(ProtectButton)
+
+ProtectButton.MouseButton1Click:Connect(function()
+    active = not active
+    ProtectButton.Text = active and "Bomb Protect: ON" or "Bomb Protect: OFF"
+end)
+
+-- Return Button
+local ReturnButton = Instance.new("TextButton")
+ReturnButton.Size = UDim2.new(0,50,0,30)
+ReturnButton.Position = UDim2.new(0,160,0,15)
+ReturnButton.BackgroundColor3 = Color3.fromRGB(100,100,100)
+ReturnButton.TextColor3 = Color3.new(1,1,1)
+ReturnButton.Text = "↩"
+ReturnButton.Font = Enum.Font.GothamBold
+ReturnButton.TextScaled = true
+ReturnButton.Parent = Frame
+ReturnButton.AutoButtonColor = true
+applyGradient(ReturnButton, Color3.fromRGB(80,160,255), Color3.fromRGB(120,200,255))
+addStroke(ReturnButton)
+addCorner(ReturnButton)
+
+ReturnButton.MouseButton1Click:Connect(function()
+    if originalPosition and HumanoidRootPart then
+        HumanoidRootPart.CFrame = originalPosition
+    end
+end)
+
+-- Hide Button (مستقل وقابل للسحب)
+local HideButton = Instance.new("TextButton")
+HideButton.Size = UDim2.new(0,30,0,30)
+HideButton.Position = UDim2.new(1,-35,0,5)
+HideButton.BackgroundColor3 = Color3.fromRGB(80,80,80)
+HideButton.TextColor3 = Color3.new(1,1,1)
+HideButton.Text = "❌"
+HideButton.Font = Enum.Font.GothamBold
+HideButton.TextScaled = true
+HideButton.Parent = ScreenGui
+applyGradient(HideButton, Color3.fromRGB(120,120,120), Color3.fromRGB(180,180,180))
+addStroke(HideButton)
+addCorner(HideButton)
+
+local dragging, dragStart, startPos = false, nil, nil
+HideButton.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        dragging = true
+        dragStart = input.Position
+        startPos = HideButton.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+HideButton.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement then
+        RunService.RenderStepped:Connect(function()
+            if dragging then
+                local delta = input.Position - dragStart
+                HideButton.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X,
+                                                startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            end
+        end)
+    end
+end)
+HideButton.MouseButton1Click:Connect(function()
+    if not dragging then
+        Frame.Visible = false
+        HideButton.Visible = false
+    end
+end)
+
+-- Initialize character variables
+if Character then
+    originalPosition = HumanoidRootPart.CFrame
+end
+
+LocalPlayer.CharacterAdded:Connect(function(char)
+    initCharacter(char)
+end)
+
+-- Teleport avoiding walls
+local function teleportAway(nearestBomb)
+    if not HumanoidRootPart then return end
+    if not originalPosition then
+        originalPosition = HumanoidRootPart.CFrame
+    end
+
+    local attempts = 0
+    while attempts < 10 do
+        local distance = 15 + math.random() * 10
+        local angle = math.rad(math.random(0,360))
+        local offset = Vector3.new(math.cos(angle)*distance,0,math.sin(angle)*distance)
+        local targetPos = nearestBomb.Position + offset + Vector3.new(0,3,0)
+
+        local ray = Ray.new(nearestBomb.Position + Vector3.new(0,3,0), (targetPos - nearestBomb.Position))
+        local hit = Workspace:FindPartOnRay(ray, Character)
+        if not hit then
+            HumanoidRootPart.CFrame = CFrame.new(targetPos)
+            break
+        end
+        attempts = attempts + 1
+    end
+end
+
+-- Main loop
+RunService.Heartbeat:Connect(function()
+    if active and Character and HumanoidRootPart then
+        local nearestBomb = nil
+        local nearestDistance = math.huge
+
+        for _, player in pairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer then
+                local char = player.Character
+                if char then
+                    local tool = char:FindFirstChildOfClass("Tool")
+                    if tool and tool.Name:lower():find("bomb") then
+                        local distance = (HumanoidRootPart.Position - char.HumanoidRootPart.Position).Magnitude
+                        if distance >= 10 and distance <= 35 and distance < nearestDistance then
+                            nearestBomb = char.HumanoidRootPart
+                            nearestDistance = distance
+                        end
+                    end
+                end
+            end
+        end
+
+        if nearestBomb then
+            teleportAway(nearestBomb)
+        end
+    end
+end)
